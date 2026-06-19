@@ -1,0 +1,1402 @@
+import os
+import sys
+import tkinter as tk
+from tkinter import ttk, scrolledtext, messagebox, filedialog
+import random
+import datetime
+
+class VirtualFileSystem:
+    """Виртуальная файловая система"""
+    def __init__(self):
+        self.root = {
+            'name': '/',
+            'type': 'dir',
+            'content': {},
+            'size': 0,
+            'created': datetime.datetime.now(),
+            'modified': datetime.datetime.now()
+        }
+        
+        # Создаем начальную структуру
+        self.create_initial_structure()
+    
+    def create_initial_structure(self):
+        """Создать начальную структуру файловой системы"""
+        # Домашняя директория пользователя
+        self.create_dir('/home', 'user')
+        
+        # Системные директории
+        self.create_dir('/system')
+        self.create_dir('/system/bin')
+        self.create_dir('/system/lib')
+        self.create_dir('/system/config')
+        
+        # Документы
+        self.create_dir('/home/user/Documents')
+        self.create_file('/home/user/Documents/readme.txt', 
+                        "Добро пожаловать в виртуальную файловую систему!")
+        self.create_file('/home/user/Documents/note.txt',
+                        "Это ваша первая заметка")
+        
+        # Изображения
+        self.create_dir('/home/user/Images')
+        self.create_file('/home/user/Images/icon.png', 
+                        "[Файл изображения: icon.png]")
+        
+        # Программы
+        self.create_dir('/home/user/Programs')
+        self.create_file('/home/user/Programs/hello.py',
+                        "#!/usr/bin/env python3\nprint('Hello, ChipOS!')")
+        
+        # Настройки
+        self.create_file('/system/config/settings.ini',
+                        "[Settings]\ntheme=light\nlanguage=russian")
+    
+    def parse_path(self, path):
+        """Разобрать путь на части"""
+        if path == '/':
+            return ['/']
+        parts = [p for p in path.split('/') if p]
+        return ['/'] + parts
+    
+    def get_node(self, path):
+        """Получить узел по пути"""
+        parts = self.parse_path(path)
+        node = self.root
+        
+        for part in parts[1:]:
+            if part not in node['content']:
+                return None
+            node = node['content'][part]
+        
+        return node
+    
+    def create_dir(self, path, name=None):
+        """Создать директорию"""
+        if name:
+            path = f"{path.rstrip('/')}/{name}"
+        
+        parts = self.parse_path(path)
+        parent = self.root
+        
+        # Идем до родительской директории
+        for part in parts[1:-1]:
+            if part not in parent['content']:
+                # Создаем промежуточные директории
+                parent['content'][part] = {
+                    'name': part,
+                    'type': 'dir',
+                    'content': {},
+                    'size': 0,
+                    'created': datetime.datetime.now(),
+                    'modified': datetime.datetime.now()
+                }
+            parent = parent['content'][part]
+        
+        # Создаем конечную директорию
+        dir_name = parts[-1]
+        if dir_name not in parent['content']:
+            parent['content'][dir_name] = {
+                'name': dir_name,
+                'type': 'dir',
+                'content': {},
+                'size': 0,
+                'created': datetime.datetime.now(),
+                'modified': datetime.datetime.now()
+            }
+            return True
+        return False
+    
+    def create_file(self, path, content=""):
+        """Создать файл"""
+        parts = self.parse_path(path)
+        parent = self.root
+        
+        # Идем до родительской директории
+        for part in parts[1:-1]:
+            if part not in parent['content']:
+                # Создаем промежуточные директории
+                self.create_dir('/'.join(parts[:parts.index(part)+1]))
+            parent = parent['content'][part]
+        
+        # Создаем файл
+        file_name = parts[-1]
+        parent['content'][file_name] = {
+            'name': file_name,
+            'type': 'file',
+            'content': content,
+            'size': len(content),
+            'created': datetime.datetime.now(),
+            'modified': datetime.datetime.now()
+        }
+        return True
+    
+    def delete(self, path):
+        """Удалить файл или директорию"""
+        parts = self.parse_path(path)
+        if len(parts) == 1:  # Нельзя удалить корень
+            return False
+        
+        parent_path = '/'.join(parts[:-1])
+        if parent_path == '':
+            parent_path = '/'
+        
+        parent = self.get_node(parent_path)
+        if parent and parts[-1] in parent['content']:
+            del parent['content'][parts[-1]]
+            return True
+        return False
+    
+    def list_dir(self, path):
+        """Список содержимого директории"""
+        node = self.get_node(path)
+        if node and node['type'] == 'dir':
+            return list(node['content'].keys())
+        return []
+    
+    def get_file_content(self, path):
+        """Получить содержимое файла"""
+        node = self.get_node(path)
+        if node and node['type'] == 'file':
+            return node['content']
+        return None
+    
+    def get_file_info(self, path):
+        """Получить информацию о файле"""
+        node = self.get_node(path)
+        if node:
+            return {
+                'name': node['name'],
+                'type': node['type'],
+                'size': node['size'],
+                'created': node['created'],
+                'modified': node['modified']
+            }
+        return None
+
+class SimpleFileBrowser:
+    def __init__(self, parent, vfs):
+        self.parent = parent
+        self.vfs = vfs
+        self.current_dir = '/home/user'
+        
+        # Основной фрейм
+        self.frame = tk.Frame(parent, bg='#f0f0f0')
+        self.frame.pack(fill='both', expand=True, padx=10, pady=10)
+        
+        # Панель с путем
+        self.path_frame = tk.Frame(self.frame, bg='#e0e0e0')
+        self.path_frame.pack(fill='x', pady=(0, 5))
+        
+        self.path_label = tk.Label(self.path_frame, text="Текущая папка:", 
+                                  bg='#e0e0e0', font=('Arial', 10))
+        self.path_label.pack(side='left', padx=5)
+        
+        self.path_var = tk.StringVar(value=self.current_dir)
+        self.path_entry = tk.Entry(self.path_frame, textvariable=self.path_var,
+                                  bg='white', font=('Arial', 10))
+        self.path_entry.pack(side='left', fill='x', expand=True, padx=5)
+        
+        self.go_btn = tk.Button(self.path_frame, text="Перейти", 
+                               command=self.go_to_path, bg='#4CAF50', fg='white')
+        self.go_btn.pack(side='left', padx=5)
+        
+        self.up_btn = tk.Button(self.path_frame, text="↑", 
+                               command=self.go_up, bg='#2196F3', fg='white')
+        self.up_btn.pack(side='left', padx=2)
+        
+        self.home_btn = tk.Button(self.path_frame, text="🏠", 
+                                 command=self.go_home, bg='#FF9800', fg='white')
+        self.home_btn.pack(side='left', padx=2)
+        
+        # Дерево файлов
+        self.tree_frame = tk.Frame(self.frame)
+        self.tree_frame.pack(fill='both', expand=True)
+        
+        self.tree = ttk.Treeview(self.tree_frame, columns=('size', 'type', 'modified'))
+        self.tree.heading('#0', text='Имя файла')
+        self.tree.heading('size', text='Размер')
+        self.tree.heading('type', text='Тип')
+        self.tree.heading('modified', text='Изменен')
+        
+        self.tree.column('#0', width=200)
+        self.tree.column('size', width=80)
+        self.tree.column('type', width=100)
+        self.tree.column('modified', width=120)
+        
+        self.scrollbar = ttk.Scrollbar(self.tree_frame, orient='vertical', 
+                                       command=self.tree.yview)
+        self.tree.configure(yscrollcommand=self.scrollbar.set)
+        
+        self.tree.pack(side='left', fill='both', expand=True)
+        self.scrollbar.pack(side='right', fill='y')
+        
+        # Кнопки
+        self.btn_frame = tk.Frame(self.frame, bg='#f0f0f0')
+        self.btn_frame.pack(fill='x', pady=(5, 0))
+        
+        self.refresh_btn = tk.Button(self.btn_frame, text="Обновить", 
+                                    command=self.refresh, bg='#FF9800', fg='white')
+        self.refresh_btn.pack(side='left', padx=2)
+        
+        self.open_btn = tk.Button(self.btn_frame, text="Открыть", 
+                                 command=self.open_selected, bg='#2196F3', fg='white')
+        self.open_btn.pack(side='left', padx=2)
+        
+        self.new_folder_btn = tk.Button(self.btn_frame, text="Новая папка", 
+                                       command=self.create_folder, bg='#4CAF50', fg='white')
+        self.new_folder_btn.pack(side='left', padx=2)
+        
+        self.new_file_btn = tk.Button(self.btn_frame, text="Новый файл", 
+                                     command=self.create_file, bg='#9C27B0', fg='white')
+        self.new_file_btn.pack(side='left', padx=2)
+        
+        self.delete_btn = tk.Button(self.btn_frame, text="Удалить", 
+                                   command=self.delete_item, bg='#F44336', fg='white')
+        self.delete_btn.pack(side='left', padx=2)
+        
+        # Загружаем файлы
+        self.refresh()
+        
+        # Привязка событий
+        self.tree.bind('<Double-1>', self.on_double_click)
+        self.path_entry.bind('<Return>', lambda e: self.go_to_path())
+    
+    def refresh(self):
+        """Обновить список файлов"""
+        # Очищаем дерево
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        
+        # Добавляем ".." для перехода наверх
+        if self.current_dir != '/':
+            self.tree.insert('', 'end', text='..', 
+                            values=('', 'Папка', ''))
+        
+        try:
+            # Получаем список файлов из виртуальной ФС
+            items = self.vfs.list_dir(self.current_dir)
+            
+            # Сортируем: сначала папки, потом файлы
+            dirs = []
+            files = []
+            
+            for item in items:
+                path = f"{self.current_dir.rstrip('/')}/{item}"
+                info = self.vfs.get_file_info(path)
+                if info:
+                    if info['type'] == 'dir':
+                        dirs.append((item, info))
+                    else:
+                        files.append((item, info))
+            
+            # Сортируем и добавляем
+            for name, info in sorted(dirs, key=lambda x: x[0].lower()):
+                self.tree.insert('', 'end', text=f'📁 {name}', 
+                                values=(self.format_size(info['size']), 
+                                       'Папка',
+                                       info['modified'].strftime('%d.%m.%Y %H:%M')))
+            
+            for name, info in sorted(files, key=lambda x: x[0].lower()):
+                # Определяем тип файла по расширению
+                ext = os.path.splitext(name)[1].lower()
+                file_type = {
+                    '.py': 'Python файл',
+                    '.txt': 'Текстовый файл',
+                    '.ini': 'Конфигурация',
+                    '.png': 'Изображение',
+                    '.jpg': 'Изображение',
+                }.get(ext, 'Файл')
+                
+                self.tree.insert('', 'end', text=f'📄 {name}', 
+                                values=(self.format_size(info['size']), 
+                                       file_type,
+                                       info['modified'].strftime('%d.%m.%Y %H:%M')))
+                
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Ошибка загрузки: {e}")
+    
+    def format_size(self, size):
+        """Форматировать размер файла"""
+        for unit in ['Б', 'КБ', 'МБ', 'ГБ']:
+            if size < 1024.0:
+                return f"{size:.1f} {unit}"
+            size /= 1024.0
+        return f"{size:.1f} ТБ"
+    
+    def go_to_path(self):
+        """Перейти по указанному пути"""
+        path = self.path_var.get().strip()
+        
+        # Проверяем существование пути в виртуальной ФС
+        if path == '/' or self.vfs.get_node(path):
+            self.current_dir = path
+            self.path_var.set(self.current_dir)
+            self.refresh()
+        else:
+            messagebox.showerror("Ошибка", "Путь не существует")
+    
+    def go_up(self):
+        """Перейти на уровень выше"""
+        if self.current_dir == '/':
+            return
+        
+        parts = [p for p in self.current_dir.split('/') if p]
+        if len(parts) > 1:
+            new_path = '/' + '/'.join(parts[:-1])
+        else:
+            new_path = '/'
+        
+        self.current_dir = new_path
+        self.path_var.set(self.current_dir)
+        self.refresh()
+    
+    def go_home(self):
+        """Перейти в домашнюю директорию"""
+        self.current_dir = '/home/user'
+        self.path_var.set(self.current_dir)
+        self.refresh()
+    
+    def on_double_click(self, event):
+        """Обработка двойного клика"""
+        item = self.tree.selection()[0]
+        text = self.tree.item(item, 'text')
+        
+        # Убираем эмодзи
+        if text.startswith('📁 ') or text.startswith('📄 '):
+            text = text[2:]
+        
+        if text == '..':
+            self.go_up()
+            return
+        
+        path = f"{self.current_dir.rstrip('/')}/{text}"
+        info = self.vfs.get_file_info(path)
+        
+        if info and info['type'] == 'dir':
+            self.current_dir = path
+            self.path_var.set(self.current_dir)
+            self.refresh()
+        else:
+            self.open_file(path)
+    
+    def open_selected(self):
+        """Открыть выбранный файл"""
+        selection = self.tree.selection()
+        if selection:
+            self.on_double_click(None)
+    
+    def open_file(self, path):
+        """Открыть файл (показать содержимое)"""
+        content = self.vfs.get_file_content(path)
+        if content is not None:
+            self.show_file_content(path, content)
+        else:
+            messagebox.showerror("Ошибка", "Не удалось открыть файл")
+    
+    def show_file_content(self, path, content):
+        """Показать содержимое файла"""
+        dialog = tk.Toplevel(self.parent)
+        dialog.title(f"Файл: {os.path.basename(path)}")
+        dialog.geometry("600x400")
+        
+        # Текстовое поле
+        text_frame = tk.Frame(dialog)
+        text_frame.pack(fill='both', expand=True, padx=10, pady=10)
+        
+        text = scrolledtext.ScrolledText(text_frame, 
+                                        font=('Courier New', 10))
+        text.pack(fill='both', expand=True)
+        text.insert('1.0', content)
+        text.config(state='disabled')
+        
+        # Кнопки
+        btn_frame = tk.Frame(dialog)
+        btn_frame.pack(fill='x', padx=10, pady=5)
+        
+        tk.Button(btn_frame, text="Закрыть", 
+                 command=dialog.destroy, bg='#2196F3', fg='white').pack()
+    
+    def create_folder(self):
+        """Создать новую папку"""
+        dialog = tk.Toplevel(self.parent)
+        dialog.title("Новая папка")
+        dialog.geometry("300x150")
+        dialog.transient(self.parent)
+        dialog.grab_set()
+        
+        tk.Label(dialog, text="Введите имя папки:").pack(pady=10)
+        
+        entry = tk.Entry(dialog, width=30)
+        entry.pack(pady=5)
+        entry.insert(0, "Новая папка")
+        entry.focus_set()
+        
+        def create():
+            name = entry.get().strip()
+            if name:
+                try:
+                    path = f"{self.current_dir.rstrip('/')}/{name}"
+                    if self.vfs.create_dir(path):
+                        self.refresh()
+                        dialog.destroy()
+                    else:
+                        messagebox.showerror("Ошибка", "Папка уже существует")
+                except Exception as e:
+                    messagebox.showerror("Ошибка", f"Не удалось создать папку: {e}")
+        
+        tk.Button(dialog, text="Создать", command=create, 
+                 bg='#4CAF50', fg='white').pack(pady=10)
+        dialog.bind('<Return>', lambda e: create())
+    
+    def create_file(self):
+        """Создать новый файл"""
+        dialog = tk.Toplevel(self.parent)
+        dialog.title("Новый файл")
+        dialog.geometry("400x300")
+        dialog.transient(self.parent)
+        dialog.grab_set()
+        
+        # Имя файла
+        tk.Label(dialog, text="Имя файла:").pack(pady=5)
+        name_entry = tk.Entry(dialog, width=40)
+        name_entry.pack(pady=5)
+        name_entry.insert(0, "новый_файл.txt")
+        name_entry.focus_set()
+        
+        # Содержимое
+        tk.Label(dialog, text="Содержимое:").pack(pady=5)
+        content_text = scrolledtext.ScrolledText(dialog, height=10)
+        content_text.pack(pady=5, padx=10, fill='both', expand=True)
+        
+        def create():
+            name = name_entry.get().strip()
+            content = content_text.get('1.0', 'end').strip()
+            
+            if name:
+                try:
+                    path = f"{self.current_dir.rstrip('/')}/{name}"
+                    if self.vfs.create_file(path, content):
+                        self.refresh()
+                        dialog.destroy()
+                    else:
+                        messagebox.showerror("Ошибка", "Не удалось создать файл")
+                except Exception as e:
+                    messagebox.showerror("Ошибка", f"Не удалось создать файл: {e}")
+        
+        tk.Button(dialog, text="Создать", command=create, 
+                 bg='#4CAF50', fg='white').pack(pady=10)
+        dialog.bind('<Return>', lambda e: create())
+    
+    def delete_item(self):
+        """Удалить выбранный элемент"""
+        selection = self.tree.selection()
+        if not selection:
+            messagebox.showwarning("Предупреждение", "Выберите элемент для удаления")
+            return
+        
+        item = selection[0]
+        text = self.tree.item(item, 'text')
+        
+        # Убираем эмодзи
+        if text.startswith('📁 ') or text.startswith('📄 '):
+            text = text[2:]
+        
+        if text == '..':
+            return
+        
+        path = f"{self.current_dir.rstrip('/')}/{text}"
+        
+        if messagebox.askyesno("Подтверждение", f"Удалить '{text}'?"):
+            try:
+                if self.vfs.delete(path):
+                    self.refresh()
+                else:
+                    messagebox.showerror("Ошибка", "Не удалось удалить элемент")
+            except Exception as e:
+                messagebox.showerror("Ошибка", f"Ошибка удаления: {e}")
+
+class SimpleTerminal:
+    def __init__(self, parent, vfs):
+        self.parent = parent
+        self.vfs = vfs
+        self.current_dir = '/home/user'
+        
+        # Основной фрейм
+        self.frame = tk.Frame(parent, bg='black')
+        self.frame.pack(fill='both', expand=True, padx=10, pady=10)
+        
+        # Текстовое поле для вывода
+        self.text = scrolledtext.ScrolledText(self.frame, 
+                                             bg='black', fg='white',
+                                             font=('Courier New', 10),
+                                             height=20)
+        self.text.pack(fill='both', expand=True)
+        
+        # Поле ввода
+        self.input_frame = tk.Frame(self.frame, bg='black')
+        self.input_frame.pack(fill='x', pady=(5, 0))
+        
+        self.prompt_label = tk.Label(self.input_frame, text=f"{self.current_dir}> ", 
+                                    bg='black', fg='green', font=('Courier New', 10))
+        self.prompt_label.pack(side='left')
+        
+        self.command_var = tk.StringVar()
+        self.command_entry = tk.Entry(self.input_frame, 
+                                     textvariable=self.command_var,
+                                     bg='black', fg='white',
+                                     font=('Courier New', 10),
+                                     insertbackground='white')
+        self.command_entry.pack(side='left', fill='x', expand=True)
+        
+        # Привязка Enter
+        self.command_entry.bind('<Return>', self.execute_command)
+        
+        # Выводим приветствие
+        self.print_welcome()
+    
+    def print_welcome(self):
+        """Вывести приветствие"""
+        welcome = """
+╔══════════════════════════════════════════╗
+║      ChipOS Terminal v1.0                ║
+║      Виртуальная файловая система        ║
+╚══════════════════════════════════════════╝
+Введите 'help' для списка команд
+        
+"""
+        self.text.insert('end', welcome)
+        self.text.see('end')
+    
+    def execute_command(self, event):
+        """Выполнить команду"""
+        command = self.command_var.get().strip()
+        self.command_var.set("")
+        
+        # Выводим команду
+        self.text.insert('end', f"\n{self.current_dir}> {command}\n")
+        
+        # Разбираем команду
+        parts = command.split()
+        if not parts:
+            self.text.see('end')
+            return
+        
+        cmd = parts[0].lower()
+        args = parts[1:]
+        
+        # Выполняем команду
+        if cmd == 'help':
+            self.show_help()
+        elif cmd == 'ls' or cmd == 'dir':
+            self.list_files()
+        elif cmd == 'cd':
+            self.change_dir(args[0] if args else '')
+        elif cmd == 'pwd':
+            self.text.insert('end', f"{self.current_dir}\n")
+        elif cmd == 'date':
+            self.text.insert('end', f"{datetime.datetime.now().strftime('%d.%m.%Y %H:%M:%S')}\n")
+        elif cmd == 'clear':
+            self.text.delete(1.0, 'end')
+            self.print_welcome()
+        elif cmd == 'echo':
+            self.text.insert('end', f"{' '.join(args)}\n")
+        elif cmd == 'game':
+            self.open_game()
+        elif cmd == 'mkdir':
+            self.make_dir(args[0] if args else '')
+        elif cmd == 'touch':
+            self.touch_file(args[0] if args else '')
+        elif cmd == 'cat':
+            self.cat_file(args[0] if args else '')
+        elif cmd == 'rm':
+            self.remove_file(args[0] if args else '')
+        elif cmd == 'tree':
+            self.show_tree()
+        elif cmd == '':
+            pass
+        else:
+            self.text.insert('end', f"Неизвестная команда: {cmd}\n")
+        
+        self.text.see('end')
+        self.update_prompt()
+    
+    def show_help(self):
+        """Показать справку"""
+        help_text = """
+Доступные команды:
+• help          - эта справка
+• ls, dir       - список файлов
+• cd <папка>    - сменить папку
+• pwd           - текущая папка
+• date          - дата и время
+• clear         - очистить экран
+• echo <текст>  - вывести текст
+• game          - открыть игру
+• mkdir <имя>   - создать папку
+• touch <имя>   - создать файл
+• cat <файл>    - показать файл
+• rm <имя>      - удалить файл/папку
+• tree          - дерево каталогов
+"""
+        self.text.insert('end', help_text)
+    
+    def list_files(self):
+        """Список файлов"""
+        try:
+            items = self.vfs.list_dir(self.current_dir)
+            if items:
+                dirs = []
+                files = []
+                
+                for item in items:
+                    path = f"{self.current_dir.rstrip('/')}/{item}"
+                    info = self.vfs.get_file_info(path)
+                    if info and info['type'] == 'dir':
+                        dirs.append(item)
+                    else:
+                        files.append(item)
+                
+                for d in sorted(dirs):
+                    self.text.insert('end', f"[{d}]\n")
+                
+                for f in sorted(files):
+                    self.text.insert('end', f"{f}\n")
+            else:
+                self.text.insert('end', "Папка пуста\n")
+        except Exception as e:
+            self.text.insert('end', f"Ошибка: {e}\n")
+    
+    def change_dir(self, path):
+        """Сменить директорию"""
+        if not path:
+            self.text.insert('end', f"Текущая папка: {self.current_dir}\n")
+            return
+        
+        try:
+            if path == '..':
+                # Переход наверх
+                if self.current_dir == '/':
+                    return
+                parts = [p for p in self.current_dir.split('/') if p]
+                if len(parts) > 1:
+                    new_dir = '/' + '/'.join(parts[:-1])
+                else:
+                    new_dir = '/'
+            elif path == '~' or path == '/home':
+                new_dir = '/home/user'
+            elif path.startswith('/'):
+                new_dir = path
+            else:
+                new_dir = f"{self.current_dir.rstrip('/')}/{path}"
+            
+            # Проверяем существование в виртуальной ФС
+            if new_dir == '/' or self.vfs.get_node(new_dir):
+                self.current_dir = new_dir
+            else:
+                self.text.insert('end', "Папка не найдена\n")
+        except Exception as e:
+            self.text.insert('end', f"Ошибка: {e}\n")
+    
+    def make_dir(self, name):
+        """Создать директорию"""
+        if not name:
+            self.text.insert('end', "Укажите имя папки\n")
+            return
+        
+        try:
+            path = f"{self.current_dir.rstrip('/')}/{name}"
+            if self.vfs.create_dir(path):
+                self.text.insert('end', f"Папка '{name}' создана\n")
+            else:
+                self.text.insert('end', f"Не удалось создать папку\n")
+        except Exception as e:
+            self.text.insert('end', f"Ошибка: {e}\n")
+    
+    def touch_file(self, name):
+        """Создать файл"""
+        if not name:
+            self.text.insert('end', "Укажите имя файла\n")
+            return
+        
+        try:
+            path = f"{self.current_dir.rstrip('/')}/{name}"
+            if self.vfs.create_file(path):
+                self.text.insert('end', f"Файл '{name}' создан\n")
+            else:
+                self.text.insert('end', f"Не удалось создать файл\n")
+        except Exception as e:
+            self.text.insert('end', f"Ошибка: {e}\n")
+    
+    def cat_file(self, name):
+        """Показать содержимое файла"""
+        if not name:
+            self.text.insert('end', "Укажите имя файла\n")
+            return
+        
+        try:
+            path = f"{self.current_dir.rstrip('/')}/{name}"
+            content = self.vfs.get_file_content(path)
+            if content is not None:
+                self.text.insert('end', f"\n--- Содержимое {name} ---\n")
+                self.text.insert('end', f"{content}\n")
+                self.text.insert('end', "--- Конец файла ---\n")
+            else:
+                self.text.insert('end', "Файл не найден\n")
+        except Exception as e:
+            self.text.insert('end', f"Ошибка: {e}\n")
+    
+    def remove_file(self, name):
+        """Удалить файл или папку"""
+        if not name:
+            self.text.insert('end', "Укажите имя файла/папки\n")
+            return
+        
+        try:
+            path = f"{self.current_dir.rstrip('/')}/{name}"
+            if self.vfs.delete(path):
+                self.text.insert('end', f"'{name}' удален\n")
+            else:
+                self.text.insert('end', "Не удалось удалить\n")
+        except Exception as e:
+            self.text.insert('end', f"Ошибка: {e}\n")
+    
+    def show_tree(self):
+        """Показать дерево каталогов"""
+        self.text.insert('end', f"\nДерево каталогов ({self.current_dir}):\n")
+        self._show_tree_recursive(self.current_dir, 0)
+    
+    def _show_tree_recursive(self, path, level):
+        """Рекурсивно показать дерево"""
+        items = self.vfs.list_dir(path)
+        for item in sorted(items):
+            indent = "  " * level
+            item_path = f"{path.rstrip('/')}/{item}"
+            info = self.vfs.get_file_info(item_path)
+            
+            if info and info['type'] == 'dir':
+                self.text.insert('end', f"{indent}📁 {item}/\n")
+                self._show_tree_recursive(item_path, level + 1)
+            else:
+                self.text.insert('end', f"{indent}📄 {item}\n")
+    
+    def update_prompt(self):
+        """Обновить промпт"""
+        self.prompt_label.config(text=f"{self.current_dir}> ")
+    
+    def open_game(self):
+        """Открыть игру"""
+        MinesweeperGame(self.parent)
+
+class MinesweeperGame:
+    def __init__(self, parent):
+        self.parent = parent
+        self.size = 8
+        self.mines = 10
+        
+        # Окно игры
+        self.window = tk.Toplevel(parent)
+        self.window.title("Сапёр")
+        self.window.resizable(False, False)
+        
+        # Создаем поле
+        self.buttons = []
+        self.board = []
+        self.create_board()
+        
+        # Информация
+        self.info_label = tk.Label(self.window, text=f"Мин: {self.mines}", 
+                                  font=('Arial', 12))
+        self.info_label.pack(pady=5)
+        
+        # Поле игры
+        self.game_frame = tk.Frame(self.window)
+        self.game_frame.pack(padx=10, pady=10)
+        
+        # Создаем кнопки
+        for i in range(self.size):
+            row_buttons = []
+            for j in range(self.size):
+                btn = tk.Button(self.game_frame, text='', width=3, height=1,
+                              font=('Arial', 10, 'bold'),
+                              command=lambda r=i, c=j: self.click(r, c))
+                btn.grid(row=i, column=j, padx=1, pady=1)
+                btn.bind('<Button-3>', lambda e, r=i, c=j: self.flag(r, c))
+                row_buttons.append(btn)
+            self.buttons.append(row_buttons)
+        
+        # Кнопка перезапуска
+        tk.Button(self.window, text="Новая игра", command=self.restart,
+                 bg='#2196F3', fg='white').pack(pady=10)
+        
+        # Центрируем окно
+        self.window.update_idletasks()
+        width = self.window.winfo_width()
+        height = self.window.winfo_height()
+        x = (self.window.winfo_screenwidth() // 2) - (width // 2)
+        y = (self.window.winfo_screenheight() // 2) - (height // 2)
+        self.window.geometry(f'+{x}+{y}')
+    
+    def create_board(self):
+        """Создать игровое поле"""
+        self.board = [[0 for _ in range(self.size)] for _ in range(self.size)]
+        
+        # Расставляем мины
+        mines_placed = 0
+        while mines_placed < self.mines:
+            x = random.randint(0, self.size - 1)
+            y = random.randint(0, self.size - 1)
+            if self.board[x][y] != 'M':
+                self.board[x][y] = 'M'
+                mines_placed += 1
+                
+                # Обновляем цифры вокруг
+                for dx in [-1, 0, 1]:
+                    for dy in [-1, 0, 1]:
+                        nx, ny = x + dx, y + dy
+                        if 0 <= nx < self.size and 0 <= ny < self.size and self.board[nx][ny] != 'M':
+                            self.board[nx][ny] += 1
+    
+    def click(self, x, y):
+        """Нажатие на клетку"""
+        if self.board[x][y] == 'M':
+            # Игра окончена
+            self.game_over()
+        elif self.board[x][y] > 0:
+            # Показываем цифру
+            colors = ['blue', 'green', 'red', 'purple', 'maroon', 'turquoise', 'black', 'gray']
+            color = colors[self.board[x][y] - 1] if self.board[x][y] <= 8 else 'black'
+            self.buttons[x][y].config(text=str(self.board[x][y]), fg=color, 
+                                     bg='lightgray', state='disabled')
+        else:
+            # Пустая клетка - рекурсивно открываем
+            self.reveal_empty(x, y)
+        
+        # Проверяем победу
+        if self.check_win():
+            messagebox.showinfo("Победа!", "Вы выиграли!")
+    
+    def flag(self, x, y):
+        """Поставить флаг"""
+        btn = self.buttons[x][y]
+        if btn['text'] == '':
+            btn.config(text='⚑', fg='red')
+        elif btn['text'] == '⚑':
+            btn.config(text='')
+    
+    def reveal_empty(self, x, y):
+        """Открыть пустые клетки"""
+        if not (0 <= x < self.size and 0 <= y < self.size):
+            return
+        
+        btn = self.buttons[x][y]
+        if btn['state'] == 'disabled':
+            return
+        
+        if self.board[x][y] == 0:
+            btn.config(bg='lightgray', state='disabled')
+            
+            # Рекурсивно открываем соседей
+            for dx in [-1, 0, 1]:
+                for dy in [-1, 0, 1]:
+                    self.reveal_empty(x + dx, y + dy)
+        elif self.board[x][y] > 0:
+            colors = ['blue', 'green', 'red', 'purple', 'maroon', 'turquoise', 'black', 'gray']
+            color = colors[self.board[x][y] - 1] if self.board[x][y] <= 8 else 'black'
+            btn.config(text=str(self.board[x][y]), fg=color, 
+                     bg='lightgray', state='disabled')
+    
+    def game_over(self):
+        """Конец игры"""
+        messagebox.showerror("Игра окончена", "Вы наступили на мину!")
+        
+        # Показываем все мины
+        for i in range(self.size):
+            for j in range(self.size):
+                if self.board[i][j] == 'M':
+                    self.buttons[i][j].config(text='💣', bg='red', state='disabled')
+    
+    def check_win(self):
+        """Проверить победу"""
+        for i in range(self.size):
+            for j in range(self.size):
+                if self.board[i][j] != 'M' and self.buttons[i][j]['state'] != 'disabled':
+                    return False
+        return True
+    
+    def restart(self):
+        """Начать новую игру"""
+        self.window.destroy()
+        MinesweeperGame(self.parent)
+
+class TicTacToe:
+    def __init__(self, parent):
+        self.parent = parent
+        self.current_player = 'X'
+        self.board = [' ' for _ in range(9)]
+        
+        # Окно игры
+        self.window = tk.Toplevel(parent)
+        self.window.title("Крестики-нолики")
+        self.window.resizable(False, False)
+        
+        # Информация
+        self.info_label = tk.Label(self.window, text="Ход: X", 
+                                  font=('Arial', 14))
+        self.info_label.pack(pady=10)
+        
+        # Игровое поле
+        self.game_frame = tk.Frame(self.window)
+        self.game_frame.pack(padx=10, pady=10)
+        
+        # Создаем кнопки
+        self.buttons = []
+        for i in range(9):
+            btn = tk.Button(self.game_frame, text='', width=6, height=3,
+                          font=('Arial', 20, 'bold'),
+                          command=lambda idx=i: self.make_move(idx))
+            row, col = divmod(i, 3)
+            btn.grid(row=row, column=col, padx=2, pady=2)
+            self.buttons.append(btn)
+        
+        # Кнопка перезапуска
+        tk.Button(self.window, text="Новая игра", command=self.restart,
+                 bg='#2196F3', fg='white').pack(pady=10)
+        
+        # Центрируем окно
+        self.window.update_idletasks()
+        width = self.window.winfo_width()
+        height = self.window.winfo_height()
+        x = (self.window.winfo_screenwidth() // 2) - (width // 2)
+        y = (self.window.winfo_screenheight() // 2) - (height // 2)
+        self.window.geometry(f'+{x}+{y}')
+    
+    def make_move(self, index):
+        """Сделать ход"""
+        if self.board[index] == ' ':
+            self.board[index] = self.current_player
+            self.buttons[index].config(text=self.current_player)
+            
+            # Проверяем победу
+            if self.check_win():
+                messagebox.showinfo("Победа!", f"Игрок {self.current_player} выиграл!")
+                self.disable_buttons()
+                return
+            
+            # Проверяем ничью
+            if ' ' not in self.board:
+                messagebox.showinfo("Ничья!", "Игра окончена вничью!")
+                return
+            
+            # Меняем игрока
+            self.current_player = 'O' if self.current_player == 'X' else 'X'
+            self.info_label.config(text=f"Ход: {self.current_player}")
+    
+    def check_win(self):
+        """Проверить победу"""
+        # Проверяем строки
+        for i in range(0, 9, 3):
+            if self.board[i] == self.board[i+1] == self.board[i+2] != ' ':
+                return True
+        
+        # Проверяем столбцы
+        for i in range(3):
+            if self.board[i] == self.board[i+3] == self.board[i+6] != ' ':
+                return True
+        
+        # Проверяем диагонали
+        if self.board[0] == self.board[4] == self.board[8] != ' ':
+            return True
+        if self.board[2] == self.board[4] == self.board[6] != ' ':
+            return True
+        
+        return False
+    
+    def disable_buttons(self):
+        """Отключить все кнопки"""
+        for btn in self.buttons:
+            btn.config(state='disabled')
+    
+    def restart(self):
+        """Начать новую игру"""
+        self.window.destroy()
+        TicTacToe(self.parent)
+
+class CalculatorApp:
+    def __init__(self, parent):
+        self.parent = parent
+        
+        # Окно калькулятора
+        self.window = tk.Toplevel(parent)
+        self.window.title("Калькулятор")
+        self.window.resizable(False, False)
+        
+        # Поле ввода
+        self.display_var = tk.StringVar()
+        display = tk.Entry(self.window, textvariable=self.display_var,
+                          font=('Arial', 20), justify='right',
+                          bg='white', bd=5)
+        display.grid(row=0, column=0, columnspan=4, sticky='nsew', padx=5, pady=5)
+        display.focus_set()
+        
+        # Кнопки
+        buttons = [
+            ('7', 1, 0), ('8', 1, 1), ('9', 1, 2), ('/', 1, 3),
+            ('4', 2, 0), ('5', 2, 1), ('6', 2, 2), ('*', 2, 3),
+            ('1', 3, 0), ('2', 3, 1), ('3', 3, 2), ('-', 3, 3),
+            ('0', 4, 0), ('.', 4, 1), ('=', 4, 2), ('+', 4, 3),
+            ('C', 5, 0), ('(', 5, 1), (')', 5, 2), ('⌫', 5, 3),
+        ]
+        
+        for (text, row, col) in buttons:
+            btn = tk.Button(self.window, text=text, font=('Arial', 14),
+                           command=lambda t=text: self.button_click(t),
+                           bg='#e0e0e0', fg='black',
+                           padx=15, pady=10)
+            btn.grid(row=row, column=col, sticky='nsew', padx=2, pady=2)
+        
+        # Настраиваем размеры
+        for i in range(6):
+            self.window.grid_rowconfigure(i, weight=1)
+        for i in range(4):
+            self.window.grid_columnconfigure(i, weight=1)
+        
+        # Центрируем окно
+        self.window.update_idletasks()
+        width = self.window.winfo_width()
+        height = self.window.winfo_height()
+        x = (self.window.winfo_screenwidth() // 2) - (width // 2)
+        y = (self.window.winfo_screenheight() // 2) - (height // 2)
+        self.window.geometry(f'+{x}+{y}')
+    
+    def button_click(self, char):
+        """Обработка нажатия кнопки"""
+        current = self.display_var.get()
+        
+        if char == '=':
+            try:
+                result = eval(current.replace('×', '*').replace('÷', '/'))
+                self.display_var.set(str(result))
+            except:
+                self.display_var.set("Ошибка")
+        elif char == 'C':
+            self.display_var.set("")
+        elif char == '⌫':
+            self.display_var.set(current[:-1])
+        else:
+            self.display_var.set(current + char)
+
+class SimpleOS:
+    def __init__(self):
+        self.root = tk.Tk()
+        self.root.title("ChipOS v1.0")
+        self.root.geometry("1000x700")
+        
+        # Создаем виртуальную файловую систему
+        self.vfs = VirtualFileSystem()
+        
+        # Создаем панель вкладок
+        self.notebook = ttk.Notebook(self.root)
+        self.notebook.pack(fill='both', expand=True, padx=5, pady=5)
+        
+        # Вкладка 1: Файловый браузер
+        self.file_browser = SimpleFileBrowser(self.notebook, self.vfs)
+        self.notebook.add(self.file_browser.frame, text="📁 Файлы")
+        
+        # Вкладка 2: Терминал
+        self.terminal = SimpleTerminal(self.notebook, self.vfs)
+        self.notebook.add(self.terminal.frame, text="💻 Терминал")
+        
+        # Вкладка 3: Игры
+        self.games_frame = tk.Frame(self.notebook, bg='#f0f0f0')
+        self.notebook.add(self.games_frame, text="🎮 Игры")
+        self.create_games_tab()
+        
+        # Вкладка 4: Инструменты
+        self.tools_frame = tk.Frame(self.notebook, bg='#f0f0f0')
+        self.notebook.add(self.tools_frame, text="🛠️ Инструменты")
+        self.create_tools_tab()
+        
+        # Вкладка 5: О программе
+        self.about_frame = tk.Frame(self.notebook, bg='#f0f0f0')
+        self.notebook.add(self.about_frame, text="ℹ️ О программе")
+        self.create_about_tab()
+        
+        # Меню
+        self.create_menu()
+        
+        # Центрируем окно
+        self.center_window()
+        
+        # Запускаем
+        self.root.mainloop()
+    
+    def create_games_tab(self):
+        """Создать вкладку с играми"""
+        tk.Label(self.games_frame, text="Доступные игры:", 
+                font=('Arial', 16, 'bold'), bg='#f0f0f0').pack(pady=20)
+        
+        # Фрейм для кнопок игр
+        games_grid = tk.Frame(self.games_frame, bg='#f0f0f0')
+        games_grid.pack(pady=20)
+        
+        # Сапёр
+        mines_btn = tk.Button(games_grid, text="Сапёр",
+                             font=('Arial', 12), height=3, width=15,
+                             command=lambda: MinesweeperGame(self.root),
+                             bg='#4CAF50', fg='white')
+        mines_btn.grid(row=0, column=0, padx=10, pady=10)
+        
+        # Крестики-нолики
+        ttt_btn = tk.Button(games_grid, text="Крестики-нолики",
+                           font=('Arial', 12), height=3, width=15,
+                           command=lambda: TicTacToe(self.root),
+                           bg='#2196F3', fg='white')
+        ttt_btn.grid(row=0, column=1, padx=10, pady=10)
+        
+        # Описание
+        desc_frame = tk.Frame(self.games_frame, bg='#e0e0e0', relief='groove', bd=2)
+        desc_frame.pack(pady=20, padx=20, fill='x')
+        
+        desc = """
+Игры в виртуальной ОС:
+
+• Сапёр - классическая игра на логику. 
+  Найдите все мины, не подрываясь!
+  
+• Крестики-нолики - простая логическая игра 
+  для двух игроков на одном компьютере.
+  
+Игры запускаются в отдельных окнах.
+"""
+        tk.Label(desc_frame, text=desc, bg='#e0e0e0', 
+                font=('Arial', 10), justify='left').pack(padx=10, pady=10)
+    
+    def create_tools_tab(self):
+        """Создать вкладку с инструментами"""
+        tk.Label(self.tools_frame, text="Системные инструменты:", 
+                font=('Arial', 16, 'bold'), bg='#f0f0f0').pack(pady=20)
+        
+        # Фрейм для кнопок инструментов
+        tools_grid = tk.Frame(self.tools_frame, bg='#f0f0f0')
+        tools_grid.pack(pady=20)
+        
+        # Калькулятор
+        calc_btn = tk.Button(tools_grid, text="🧮 Калькулятор", 
+                            font=('Arial', 12), height=3, width=15,
+                            command=lambda: CalculatorApp(self.root),
+                            bg='#9C27B0', fg='white')
+        calc_btn.grid(row=0, column=0, padx=10, pady=10)
+        
+        # Просмотрщик файлов
+        viewer_btn = tk.Button(tools_grid, text="📄 Просмотр файла", 
+                              font=('Arial', 12), height=3, width=15,
+                              command=self.open_file_viewer,
+                              bg='#FF9800', fg='white')
+        viewer_btn.grid(row=0, column=1, padx=10, pady=10)
+        
+        # Описание
+        desc_frame = tk.Frame(self.tools_frame, bg='#e0e0e0', relief='groove', bd=2)
+        desc_frame.pack(pady=20, padx=20, fill='x')
+        
+        desc = """
+🛠️ Инструменты ChipОС:
+
+• 🧮 Калькулятор - простой калькулятор для 
+  выполнения математических операций.
+  
+• 📄 Просмотр файла - просмотр содержимого 
+  файлов виртуальной файловой системы.
+  
+Все инструменты работают внутри виртуальной среды.
+"""
+        tk.Label(desc_frame, text=desc, bg='#e0e0e0', 
+                font=('Arial', 10), justify='left').pack(padx=10, pady=10)
+    
+    def create_about_tab(self):
+        """Создать вкладку 'О программе'"""
+        info = """
+╔══════════════════════════════════════════╗
+║           ChipOS v1.0                    ║
+║    Учебная операционная система          ║
+║      с виртуальной файловой системой     ║
+╚══════════════════════════════════════════╝
+
+📊 ОСОБЕННОСТИ СИСТЕМЫ:
+
+• 📁 Виртуальная файловая система
+  - Полная изоляция от реальной ФС
+  - Создание/удаление файлов и папок
+  - Просмотр содержимого файлов
+  
+"""
+        
+        text = scrolledtext.ScrolledText(self.about_frame, 
+                                        bg='white', font=('Courier New', 10),
+                                        height=25)
+        text.pack(fill='both', expand=True, padx=10, pady=10)
+        text.insert('1.0', info)
+        text.config(state='disabled')
+    
+    def open_file_viewer(self):
+        """Открыть просмотрщик файлов"""
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Просмотр файла")
+        dialog.geometry("500x400")
+        
+        tk.Label(dialog, text="Путь к файлу:", 
+                font=('Arial', 10)).pack(pady=10)
+        
+        path_var = tk.StringVar()
+        path_entry = tk.Entry(dialog, textvariable=path_var, width=50)
+        path_entry.pack(pady=5, padx=20)
+        path_entry.insert(0, "/home/user/Documents/readme.txt")
+        
+        text_frame = tk.Frame(dialog)
+        text_frame.pack(fill='both', expand=True, padx=20, pady=10)
+        
+        text_area = scrolledtext.ScrolledText(text_frame, 
+                                             font=('Courier New', 10))
+        text_area.pack(fill='both', expand=True)
+        
+        def load_file():
+            path = path_var.get().strip()
+            content = self.vfs.get_file_content(path)
+            if content is not None:
+                text_area.delete('1.0', 'end')
+                text_area.insert('1.0', content)
+            else:
+                messagebox.showerror("Ошибка", "Файл не найден")
+        
+        btn_frame = tk.Frame(dialog)
+        btn_frame.pack(pady=10)
+        
+        tk.Button(btn_frame, text="Загрузить", 
+                 command=load_file, bg='#2196F3', fg='white').pack(side='left', padx=5)
+        tk.Button(btn_frame, text="Закрыть", 
+                 command=dialog.destroy, bg='#F44336', fg='white').pack(side='left', padx=5)
+        
+        # Загружаем файл по умолчанию
+        load_file()
+    
+    def create_menu(self):
+        """Создать меню"""
+        menubar = tk.Menu(self.root)
+        
+        # Меню Файл
+        file_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Файл", menu=file_menu)
+        file_menu.add_command(label="Обновить", command=self.refresh_all)
+        file_menu.add_separator()
+        file_menu.add_command(label="Выход", command=self.root.quit)
+        
+        # Меню Вид
+        view_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Вид", menu=view_menu)
+        view_menu.add_command(label="Файловый браузер", 
+                             command=lambda: self.notebook.select(0))
+        view_menu.add_command(label="Терминал", 
+                             command=lambda: self.notebook.select(1))
+        view_menu.add_command(label="Игры", 
+                             command=lambda: self.notebook.select(2))
+        view_menu.add_command(label="Инструменты", 
+                             command=lambda: self.notebook.select(3))
+        view_menu.add_command(label="О программе", 
+                             command=lambda: self.notebook.select(4))
+        
+        # Меню Система
+        system_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Система", menu=system_menu)
+        system_menu.add_command(label="О виртуальной ФС", 
+                              command=self.show_vfs_info)
+        system_menu.add_command(label="Сбросить ФС", 
+                              command=self.reset_vfs)
+        
+        # Меню Помощь
+        help_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Помощь", menu=help_menu)
+        help_menu.add_command(label="Справка", command=self.show_help)
+        help_menu.add_command(label="Быстрый старт", command=self.show_quickstart)
+        
+        self.root.config(menu=menubar)
+    
+    def refresh_all(self):
+        """Обновить все компоненты"""
+        self.file_browser.refresh()
+    
+    def show_vfs_info(self):
+        """Показать информацию о виртуальной ФС"""
+        info = f"""
+📊 ИНФОРМАЦИЯ О ВИРТУАЛЬНОЙ ФС:
+
+Корневая директория: /
+Текущая директория в терминале: {self.terminal.current_dir}
+Текущая директория в браузере: {self.file_browser.current_dir}
+
+📁 СТРУКТУРА СИСТЕМЫ:
+• / - корневая директория
+• /home/user - домашняя директория
+• /system - системные файлы
+• /home/user/Documents - документы
+• /home/user/Images - изображения
+• /home/user/Programs - программы
+
+🛡️ ОСОБЕННОСТИ:
+• Полностью изолированная файловая система
+• Безопасна для обучения
+• Не влияет на реальные файлы
+• Автоматическое создание структуры
+"""
+        messagebox.showinfo("Виртуальная ФС", info)
+    
+    def reset_vfs(self):
+        """Сбросить виртуальную файловую систему"""
+        if messagebox.askyesno("Сброс ФС", 
+                              "Вы уверены, что хотите сбросить виртуальную файловую систему?\nВсе созданные файлы будут удалены."):
+            self.vfs = VirtualFileSystem()
+            self.file_browser.vfs = self.vfs
+            self.file_browser.current_dir = '/home/user'
+            self.file_browser.path_var.set('/home/user')
+            self.file_browser.refresh()
+            
+            self.terminal.vfs = self.vfs
+            self.terminal.current_dir = '/home/user'
+            self.terminal.update_prompt()
+            self.terminal.text.delete(1.0, 'end')
+            self.terminal.print_welcome()
+            
+            messagebox.showinfo("Сброс ФС", "Виртуальная файловая система сброшена.")
+    
+    def show_help(self):
+        """Показать справку"""
+        messagebox.showinfo("Справка", 
+                          "ChipOS - учебная операционная система\n\n"
+                          "Используйте вкладки для навигации:\n"
+                          "•  Файлы - виртуальный файловый браузер\n"
+                          "•  Терминал - командная строка виртуальной ФС\n"
+                          "•  Игры - коллекция игр\n"
+                          "• ️ Инструменты - системные утилиты\n"
+                          "•  О программе - информация\n\n"
+                          "В терминале введите 'help' для списка команд")
+    
+    def show_quickstart(self):
+        """Показать быстрый старт"""
+        quickstart = """
+
+⚠️ Важно: Все изменения происходят только 
+   в виртуальной файловой системе и не 
+   затрагивают реальные файлы!
+"""
+        messagebox.showinfo("Быстрый старт", quickstart)
+    
+    def center_window(self):
+        """Центрировать окно"""
+        self.root.update_idletasks()
+        width = self.root.winfo_width()
+        height = self.root.winfo_height()
+        x = (self.root.winfo_screenwidth() // 2) - (width // 2)
+        y = (self.root.winfo_screenheight() // 2) - (height // 2)
+        self.root.geometry(f'{width}x{height}+{x}+{y}')
+
+if __name__ == "__main__":
+    os = SimpleOS()
